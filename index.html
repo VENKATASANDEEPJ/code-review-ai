@@ -3,127 +3,201 @@
 <head>
 <meta charset="UTF-8">
 <title>CodeRefine AI</title>
-<style>
-body{
-    margin:0;
-    font-family: Arial, sans-serif;
-    background:linear-gradient(135deg,#0f172a,#1e293b);
-    color:white;
-    display:flex;
-    justify-content:center;
-    align-items:center;
-    height:100vh;
-}
-
-.container{
-    width:800px;
-    background:#0b1220;
-    padding:30px;
-    border-radius:16px;
-    box-shadow:0 0 30px rgba(0,0,0,0.5);
-}
-
-h1{
-    text-align:center;
-    color:#38bdf8;
-}
-
-textarea{
-    width:100%;
-    height:180px;
-    background:#020617;
-    color:#e5e7eb;
-    border:1px solid #334155;
-    border-radius:10px;
-    padding:12px;
-    font-size:14px;
-    resize:none;
-}
-
-button{
-    margin-top:15px;
-    background:#38bdf8;
-    color:#020617;
-    border:none;
-    padding:12px 25px;
-    border-radius:8px;
-    cursor:pointer;
-    font-weight:bold;
-}
-
-button:hover{
-    opacity:0.8;
-}
-
-.output{
-    margin-top:20px;
-    background:#020617;
-    padding:15px;
-    border-radius:10px;
-    border:1px solid #334155;
-    white-space:pre-wrap;
-    max-height:300px;
-    overflow:auto;
-}
-
-.loading{
-    color:#38bdf8;
-}
-</style>
+<script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body>
 
-<div class="container">
-    <h1>🤖 CodeRefine AI</h1>
+<body class="bg-slate-900 text-white h-screen">
 
-    <textarea id="codeInput" placeholder="Paste your code here..."></textarea>
+<div class="flex flex-col h-full">
 
-    <button onclick="reviewCode()">Review Code</button>
+<!-- HEADER -->
+<div class="flex justify-between items-center px-6 py-4 bg-slate-800">
 
-    <div id="status" class="loading"></div>
+  <div class="text-xl font-bold">🤖 CodeRefine AI</div>
 
-    <div id="result" class="output"></div>
+  <div class="flex gap-3 items-center">
+
+    <select id="languageSelect" class="bg-slate-700 px-3 py-2 rounded">
+      <option>Auto Detect</option>
+      <option>Python</option>
+      <option>Java</option>
+      <option>C</option>
+      <option>C++</option>
+      <option>JavaScript</option>
+    </select>
+
+    <button onclick="reviewCode()" 
+      class="bg-blue-600 px-4 py-2 rounded hover:bg-blue-700">
+      Review Code
+    </button>
+
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="flex flex-1">
+
+<!-- CODE EDITOR -->
+<div class="w-1/2 p-4">
+
+<h2 class="mb-2 font-semibold">Code Editor</h2>
+
+<textarea id="codeInput"
+ class="w-full h-full bg-black text-green-400 p-4 rounded font-mono resize-none"
+ placeholder="Paste your code here..."></textarea>
+
+</div>
+
+<!-- OUTPUT -->
+<div class="w-1/2 p-4 space-y-4 hidden" id="outputSection">
+
+<h2 class="font-semibold">AI Review Output</h2>
+
+<div class="bg-red-700/70 p-3 rounded">
+<h3 class="font-bold">BUGS</h3>
+<ul id="bugsList" class="list-disc pl-5 text-sm"></ul>
+</div>
+
+<div class="bg-amber-700/70 p-3 rounded">
+<h3 class="font-bold">IMPROVEMENTS</h3>
+<ul id="improvementsList" class="list-disc pl-5 text-sm"></ul>
+</div>
+
+<div class="bg-green-700/70 p-3 rounded">
+<h3 class="font-bold mb-2">OPTIMIZED CODE</h3>
+
+<pre id="optimizedPreview"
+ class="bg-black text-green-400 p-3 rounded text-sm font-mono"></pre>
+</div>
+
+<button onclick="applyOptimizedCode()"
+ class="bg-green-600 w-full py-2 rounded hover:bg-green-700 font-semibold">
+Apply Optimized Code
+</button>
+
+</div>
+
+</div>
 </div>
 
 <script>
+
+let optimizedCode = "";
+
 async function reviewCode(){
 
-    const code = document.getElementById("codeInput").value;
-    const resultBox = document.getElementById("result");
-    const statusBox = document.getElementById("status");
+  const code = document.getElementById("codeInput").value;
+  const lang = document.getElementById("languageSelect").value;
 
-    if(!code){
-        alert("Please paste some code!");
-        return;
-    }
+  if(!code.trim()){
+    alert("Paste some code first!");
+    return;
+  }
 
-    statusBox.innerText = "⏳ Analyzing code...";
-    resultBox.innerText = "";
+  const res = await fetch("http://127.0.0.1:8000/review",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      code:`Language: ${lang}\n${code}`
+    })
+  });
 
-    try{
-        const response = await fetch("http://127.0.0.1:8000/review",{
-            method:"POST",
-            headers:{
-                "Content-Type":"application/json"
-            },
-            body: JSON.stringify({ code: code })
-        });
+  const data = await res.json();
 
-        const data = await response.json();
-
-        if(data.status === "success"){
-            resultBox.innerText = data.analysis;
-            statusBox.innerText = "✅ Analysis complete";
-        }else{
-            statusBox.innerText = "❌ Error";
-            resultBox.innerText = JSON.stringify(data);
-        }
-
-    }catch(error){
-        statusBox.innerText = "❌ Error connecting to backend";
-        resultBox.innerText = error;
-    }
+  showOutput(data.analysis);
 }
+
+function showOutput(text){
+
+  document.getElementById("outputSection").classList.remove("hidden");
+
+  document.getElementById("bugsList").innerHTML="";
+  document.getElementById("improvementsList").innerHTML="";
+  document.getElementById("optimizedPreview").textContent="";
+
+  const bugs = getPart(text,"BUGS:");
+  const improvements = getPart(text,"IMPROVEMENTS:");
+  const optimized = getPart(text,"OPTIMIZED_CODE:");
+
+  fillList("bugsList",bugs);
+  fillList("improvementsList",improvements);
+
+  optimizedCode = cleanCode(optimized);
+
+  document.getElementById("optimizedPreview").textContent = optimizedCode;
+}
+
+function getPart(text,title){
+
+  let start = text.indexOf(title);
+  if(start==-1) return "";
+
+  let part = text.substring(start+title.length);
+
+  let next = ["BUGS:","IMPROVEMENTS:","OPTIMIZED_CODE:"];
+
+  let end = part.length;
+
+  next.forEach(t=>{
+    let p = part.indexOf(t);
+    if(p!=-1 && p<end) end=p;
+  });
+
+  return part.substring(0,end);
+}
+
+function fillList(id,content){
+
+  const ul = document.getElementById(id);
+
+  content.split("\n")
+    .map(l=>l.replace("-","").trim())
+    .filter(l=>l)
+    .forEach(line=>{
+      const li=document.createElement("li");
+      li.textContent=line;
+      ul.appendChild(li);
+    });
+}
+
+function cleanCode(code){
+
+  return code
+    .replace(/```/g,"")
+    .replace(/python|java|cpp|c\+\+|javascript/gi,"")
+    .split(/\n\s*or\s*\n/i)[0]
+    .trim();
+}
+
+function applyOptimizedCode(){
+    function applyOptimizedCode(){
+
+  let code = document.getElementById("optimizedPreview").textContent;
+
+  if(!code.trim()){
+    alert("No optimized code to apply!");
+    return;
+  }
+
+  // Remove accidental notes or backticks just in case
+  code = code
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/Note:.*$/gmi, "")
+    .trim();
+
+  document.getElementById("codeInput").value = code;
+}
+
+
+
+  if(!optimizedCode){
+    alert("No optimized code!");
+    return;
+  }
+
+  document.getElementById("codeInput").value = optimizedCode;
+}
+
 </script>
 
 </body>
